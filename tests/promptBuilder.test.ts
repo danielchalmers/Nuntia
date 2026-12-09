@@ -91,35 +91,32 @@ describe('loadPrompt', () => {
     const { text } = await loadPrompt('');
 
     expect(text).toContain('release: { tag, previousTag, name, prerelease, hasChangeList }');
-    expect(text).toContain("4. `## Changes by area`: only when `release` is null or `release.hasChangeList` is false, because otherwise GitHub's list follows these notes.");
+    expect(text).toContain("When `release` is null (a preview of the next release) or `release.hasChangeList` is false, GitHub's list isn't there");
+    expect(text).toContain('add `## Changes by area`');
   });
 
-  it('tells the model to size up the release before choosing the shape of the notes', async () => {
+  it('gives a major release numbered upgrade steps, and never a minor or patch release', async () => {
     const { text } = await loadPrompt('');
 
-    expect(text).toContain('A major release, or any release that breaks existing code, is a migration.');
-    expect(text).toContain('A minor release adds features and fixes and usually asks nothing of users.');
-    expect(text).toContain('A patch release fixes things.');
-    expect(text).toContain("Match the examples' voice and formatting, and follow the shape of the one closer to this release.");
+    expect(text).toContain('A major release, where the first number of the version goes up, asks users to change their code.');
+    expect(text).toContain('A minor or patch release never gets this section, even when it has breaking changes');
   });
 
-  it("tells the model to keep to what sells the release or warns about it, and leave the rest to GitHub's list", async () => {
+  it("asks for a note on what's worth upgrading for, and a warning only for changes most apps will hit", async () => {
     const { text } = await loadPrompt('');
 
-    expect(text).toContain('a change earns a place in these notes only by doing one of those two jobs.');
-    expect(text).toContain('A type of change is not a highlight.');
-    expect(text).toContain('An upgrading note is for a change that a typical app using the feature will hit');
-    expect(text).toContain("A `breaking change` label alone doesn't earn a note");
-    expect(text).toContain("Never give a number that isn't in the data.");
+    expect(text).toContain('A `> [!NOTE]` callout of two or three bullets: the best reasons to upgrade');
+    expect(text).toContain('A `> [!WARNING]` callout, only when a change will break or visibly change a typical app that uses the feature');
+    expect(text).toContain('neither does a `breaking change` label alone');
+    expect(text).toContain('Never invent changes, numbers, names, code or links.');
   });
 
-  it('keeps the headline for a major release, and caps the bullets, references and length of a smaller one', async () => {
+  it('keeps every bullet short and about one thing', async () => {
     const { text } = await loadPrompt('');
 
-    expect(text).toContain('1. Headline: for a major release only');
-    expect(text).toContain('Otherwise use bullets, and no more than 3 of them');
-    expect(text).toContain('no more than 4 for a bullet');
-    expect(text).toContain("Keep a minor or patch release's notes under 200 words, not counting references.");
+    expect(text).toContain('A NOTE bullet is a fragment of at most 10 words, about one thing, with no period.');
+    expect(text).toContain('A WARNING bullet is at most 15 words before its link.');
+    expect(text).toContain('Never join two facts with "and", "while" or a semicolon.');
   });
 
   it('fetches the prompt from the url with a timeout', async () => {
@@ -187,66 +184,56 @@ describe('loadPrompt', () => {
 
 // The worked examples teach the model what to write, so they have to be notes that Nuntia would publish exactly as they are.
 describe("the bundled prompt's worked examples", () => {
-  async function examples(): Promise<{ major: string; minor: string }> {
+  async function examples(): Promise<string[]> {
     const { text } = await loadPrompt('');
-    const notes = [...text.matchAll(/^=== EXAMPLE NOTES ===\n([\s\S]*?)\n=== END OF EXAMPLE NOTES ===$/gm)].map(match => match[1]!);
-    if (notes.length !== 2) throw new Error(`The bundled prompt should have a major and a minor example, but has ${notes.length}.`);
-    return { major: notes[0]!, minor: notes[1]! };
+    return [...text.matchAll(/^=== EXAMPLE NOTES ===\n([\s\S]*?)\n=== END OF EXAMPLE NOTES ===$/gm)].map(match => match[1]!);
   }
 
-  function highlights(notes: string): string[] {
-    return (notes.split('## Highlights\n')[1]?.split(/^## /m)[0] ?? '').split('\n').filter(line => line.startsWith('- '));
+  // The bullets of one callout, without their `> - ` prefix.
+  function callout(notes: string, kind: 'NOTE' | 'WARNING'): string[] {
+    const block = notes.split(`> [!${kind}]\n`)[1]?.split('\n\n')[0] ?? '';
+    return block.split('\n').filter(line => line.startsWith('> - ')).map(line => line.slice(4));
   }
 
   it('come through cleaning unchanged', async () => {
-    for (const notes of Object.values(await examples())) expect(sanitizeNotes(notes, 'MudBlazor', 'MudBlazor')).toBe(notes);
+    const notes = await examples();
+
+    expect(notes.length).toBeGreaterThanOrEqual(2);
+    for (const example of notes) expect(sanitizeNotes(example, 'MudBlazor', 'MudBlazor')).toBe(example);
   });
 
   it("are shaped for a published release that already has GitHub's list", async () => {
-    for (const notes of Object.values(await examples())) {
-      expect(notes).not.toMatch(/^# /m);
-      expect(notes).not.toContain('## Changes by area');
+    for (const example of await examples()) {
+      expect(example).not.toMatch(/^#/m);
+      expect(example).not.toContain('## Changes by area');
     }
   });
 
-  it('show a major release as a headline, 2-4 highlights and numbered migration steps', async () => {
-    const { major } = await examples();
+  it('open with a note of 2-3 short bullets that link nothing', async () => {
+    for (const example of await examples()) {
+      const bullets = callout(example, 'NOTE');
 
-    expect(major).not.toMatch(/^#/);
-    expect(highlights(major).length).toBeGreaterThanOrEqual(2);
-    expect(highlights(major).length).toBeLessThanOrEqual(4);
-    expect(major).toMatch(/^1\. /m);
+      expect(example).toMatch(/^> \[!NOTE\]\n/);
+      expect(bullets.length).toBeGreaterThanOrEqual(2);
+      expect(bullets.length).toBeLessThanOrEqual(3);
+      for (const bullet of bullets) {
+        expect(bullet.split(/\s+/).length).toBeLessThanOrEqual(10);
+        expect(bullet).not.toContain('](');
+      }
+    }
   });
 
-  it('show a minor release as 1-3 highlights and upgrading bullets, with no headline', async () => {
-    const { minor } = await examples();
+  it('end each warning bullet with a link to its pull request, and warn about two changes at most', async () => {
+    const reference = String.raw`\(\[#\d+\]\(https://github\.com/MudBlazor/MudBlazor/pull/\d+\)\)`;
+    const warned = (await examples()).filter(example => example.includes('> [!WARNING]'));
 
-    expect(minor).toMatch(/^## Highlights\n/);
-    expect(highlights(minor).length).toBeGreaterThanOrEqual(1);
-    expect(highlights(minor).length).toBeLessThanOrEqual(3);
-    expect(minor).not.toMatch(/^\d+\. /m);
-  });
+    expect(warned.length).toBeGreaterThan(0);
+    for (const example of warned) {
+      const bullets = callout(example, 'WARNING');
 
-  it('show a minor release as no more than 3 upgrading bullets, and under 200 words without its references', async () => {
-    const { minor } = await examples();
-    const upgrading = (minor.split('## Upgrading\n')[1] ?? '').split('\n').filter(line => line.startsWith('- '));
-    const words = minor
-      .replace(/\[#\d+\]\([^)]*\)/g, '')
-      .split(/\s+/)
-      .filter(word => /\w/.test(word));
-
-    expect(upgrading.length).toBeGreaterThanOrEqual(1);
-    expect(upgrading.length).toBeLessThanOrEqual(3);
-    expect(words.length).toBeLessThan(200);
-  });
-
-  it('end every bullet and step with links to no more than 4 of its pull requests or issues', async () => {
-    const reference = String.raw`\[#\d+\]\(https://github\.com/MudBlazor/MudBlazor/(?:pull|issues)/\d+\)`;
-    for (const notes of Object.values(await examples())) {
-      const items = notes.split('\n').filter(line => /^(?:- |\d+\. )/.test(line));
-
-      expect(items.length).toBeGreaterThan(0);
-      for (const item of items) expect(item).toMatch(new RegExp(String.raw`\(${reference}(?:, ${reference}){0,3}\)$`));
+      expect(bullets.length).toBeGreaterThanOrEqual(1);
+      expect(bullets.length).toBeLessThanOrEqual(2);
+      for (const bullet of bullets) expect(bullet).toMatch(new RegExp(`${reference}$`));
     }
   });
 });
