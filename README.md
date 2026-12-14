@@ -4,9 +4,9 @@
 [![Latest tag](https://img.shields.io/github/v/tag/danielchalmers/Nuntia?label=latest)](https://github.com/danielchalmers/Nuntia/tags)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
-Nuntia is a GitHub Action that writes release notes and migration guides with an AI model. When you publish a release, it reads the commits since the previous one and the issues and pull requests they reference, then writes highlights and upgrade steps into the release, above GitHub's own change list. It runs in your own workflow with your own model key, so there's no service to host.
+Nuntia is a GitHub Action that writes release notes and migration guides with an AI model. When you publish a release, it reads the commits since the previous one and the issues and pull requests they reference, then writes a short note into the release, above GitHub's own change list: the best reasons to upgrade, and a warning about the changes most apps will hit. It runs in your own workflow with your own model key, so there's no service to host.
 
-[MudBlazor](https://github.com/MudBlazor/MudBlazor) uses it for its releases. See the notes it wrote in [v9.13.0](https://github.com/MudBlazor/MudBlazor/releases/tag/v9.13.0).
+[MudBlazor](https://github.com/MudBlazor/MudBlazor) uses it for its releases.
 
 ## Quick start
 
@@ -68,7 +68,7 @@ To preview the next release's notes at any time, run the workflow from a branch 
 
 ## Prompt
 
-The bundled prompt, [`examples/Nuntia.prompt`](./examples/Nuntia.prompt), is a short brief with two worked examples from MudBlazor: a major release with migration steps and a minor release with a few highlights. The model sizes up each release from its version change and its changes, then follows the closer example. To change the style, replace the examples with notes written the way you want.
+The bundled prompt, [`examples/Nuntia.prompt`](./examples/Nuntia.prompt), is a short brief with three worked examples from MudBlazor. It asks for two GitHub callouts: a note with two or three short bullets on what's worth upgrading for, and a warning only for changes most apps will hit, with how to keep the old behavior. GitHub's list already names every change, so the notes don't repeat it. A major release also gets numbered upgrade steps. To change the style, replace the examples with notes written the way you want.
 
 To try your own prompt without committing it, host it at a raw URL, such as a gist, and set `prompt-url`. Leave it blank to use the bundled prompt, which is pinned along with the action's version.
 

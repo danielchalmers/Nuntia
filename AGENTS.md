@@ -42,7 +42,7 @@ Start with the smallest useful context:
 - `src/sanitize.ts` - cleans the notes: removes raw HTML, images and Nuntia's markers, wraps @mentions and outside bare URLs in backticks, and keeps only the text of links outside the repository.
 - `src/publish.ts` - reads the release again and splices the notes between Nuntia's markers, warning instead of writing when the markers are broken, the body would pass 125,000 characters, the release is gone, or GitHub fails transiently. HTTP 401 and any other 403 fail the run, because the workflow lacks `contents: write`.
 - `src/llm/` - the model API boundary, copied from AutoTriage (see Change Rules). `endpoint.ts` picks the endpoint and key for the `model` input, and `chat.ts` is the one client every provider goes through, with its retries, call deadline and failure kinds. It speaks Chat Completions to every host except `api.anthropic.com`, which gets Claude's own Messages API at `xhigh` effort, since Claude's Chat Completions layer ignores `reasoning_effort`.
-- `examples/Nuntia.prompt` - the bundled prompt: a short brief plus a major and a minor worked example.
+- `examples/Nuntia.prompt` - the bundled prompt: a short brief plus worked examples from two minor releases and a major one.
 - `examples/workflows/nuntia.yml` - the example workflow that the README quick start shows.
 - `tests/` - Vitest files named after the modules they cover, with `tests/promptBuilder.test.ts` for `src/prompt.ts`, `tests/index.test.ts` for the entry point, `tests/llm/` for the shared layer, and `tests/setup.ts` for the test environment.
 - `action.yml` - public action metadata.
@@ -125,7 +125,7 @@ When changing an input, a default, a permission or behavior users see:
 ### Prompt and Context Changes
 
 - `examples/Nuntia.prompt` is bundled, so editing it changes runtime output and needs a rebuild.
-- Keep its two worked examples, each between `=== EXAMPLE NOTES ===` and `=== END OF EXAMPLE NOTES ===`. `tests/promptBuilder.test.ts` checks that they come through `sanitizeNotes` unchanged and keep the shape of a major and a minor release.
+- Keep its worked examples, each between `=== EXAMPLE NOTES ===` and `=== END OF EXAMPLE NOTES ===`. `tests/promptBuilder.test.ts` checks that they come through `sanitizeNotes` unchanged and keep the callout shape the brief asks for.
 - Test prompt changes with small targeted assertions, not snapshots of the whole prompt.
 - The context budget counts characters of the compact JSON the model receives, not tokens. Claude was measured at 2.4 characters a token for this JSON, so 360,000 characters is about 150k tokens. Log sizes in characters and label any token count as an estimate.
 
