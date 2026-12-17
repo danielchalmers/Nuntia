@@ -189,10 +189,10 @@ describe('GitHubClient.getCommit', () => {
     const getCommit = mockResponses(makeCompareCommit(7));
     const client = makeClient({ repos: { getCommit } });
 
-    const commit = await client.getCommit('other', 'repo', 'abc');
+    const commit = await client.getCommit('abc');
 
     expect(commit).toEqual({ sha: makeCompareCommit(7).sha, message: 'Commit 7', url: makeCompareCommit(7).html_url });
-    expect(getCommit).toHaveBeenCalledWith({ owner: 'other', repo: 'repo', ref: 'abc' });
+    expect(getCommit).toHaveBeenCalledWith({ owner: 'acme', repo: 'widgets', ref: 'abc', request: { redirect: 'error' } });
   });
 });
 
@@ -211,7 +211,7 @@ describe('GitHubClient.getIssueOrPullRequest', () => {
       },
     });
 
-    const details = await client.getIssueOrPullRequest('other', 'repo', 42);
+    const details = await client.getIssueOrPullRequest(42);
 
     expect(details).toEqual({
       number: 42,
@@ -237,7 +237,7 @@ describe('GitHubClient.getIssueOrPullRequest', () => {
       },
     });
 
-    const details = await client.getIssueOrPullRequest('acme', 'widgets', 57);
+    const details = await client.getIssueOrPullRequest(57);
 
     expect(details.state).toBe('merged');
     expect(details.type).toBe('pull');
@@ -255,7 +255,7 @@ describe('GitHubClient.getIssueOrPullRequest', () => {
       },
     });
 
-    const details = await client.getIssueOrPullRequest('acme', 'widgets', 58);
+    const details = await client.getIssueOrPullRequest(58);
 
     expect(details.state).toBe('closed');
   });
@@ -379,8 +379,7 @@ describe('isRateLimited and isTransientFailure', () => {
   });
 });
 
-// The real Octokit against a local stand-in for the GitHub API, which shows that a rate-limited request fails at once and reads as a rate limit.
-describe('GitHubClient against a rate-limited API', () => {
+describe('GitHubClient against a local GitHub API', () => {
   type Reply = { status: number; headers?: Record<string, string>; body: unknown };
   const COMMIT = { sha: 'abc1234', commit: { message: 'Fix the cache' }, html_url: 'https://github.com/acme/widgets/commit/abc1234' };
 
@@ -416,6 +415,17 @@ describe('GitHubClient against a rate-limited API', () => {
     return new GitHubClient('token', 'acme', 'widgets');
   }
 
+  it.each(['issue', 'commit'])('does not follow a redirected %s lookup into another repository', async kind => {
+    const client = await makeRealClient(
+      { status: 301, headers: { location: '/repos/acme/other/issues/7' }, body: { message: 'Moved Permanently' } },
+      { status: 200, body: COMMIT }
+    );
+
+    const lookup = kind === 'issue' ? client.getIssueOrPullRequest(42) : client.getCommit('abc1234');
+    await expect(lookup).rejects.toThrow();
+    expect(requests).toBe(1);
+  });
+
   it('fails at once when the quota resets in an hour', async () => {
     const reset = String(Math.floor(Date.now() / 1000) + 3600);
     const client = await makeRealClient({
@@ -424,7 +434,7 @@ describe('GitHubClient against a rate-limited API', () => {
       body: { message: 'API rate limit exceeded for installation ID 1.' },
     });
 
-    const error = await client.getCommit('acme', 'widgets', 'abc1234').catch((caught: unknown) => caught);
+    const error = await client.getCommit('abc1234').catch((caught: unknown) => caught);
 
     expect(isRateLimited(error)).toBe(true);
     expect(requests).toBe(1);
@@ -436,7 +446,7 @@ describe('GitHubClient against a rate-limited API', () => {
       { status: 200, body: COMMIT }
     );
 
-    const error = await client.getCommit('acme', 'widgets', 'abc1234').catch((caught: unknown) => caught);
+    const error = await client.getCommit('abc1234').catch((caught: unknown) => caught);
 
     expect(isRateLimited(error)).toBe(true);
     expect(requests).toBe(1);

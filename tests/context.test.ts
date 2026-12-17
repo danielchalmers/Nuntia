@@ -80,7 +80,7 @@ function makeClient(
 
 // Resolves issue/PR lookups from a table keyed by number, rejecting unknown numbers like a 404 would.
 function issuesByNumber(issues: Record<number, ReturnType<typeof makeIssue>>) {
-  return vi.fn().mockImplementation(async (_owner: string, _repo: string, number: number) => {
+  return vi.fn().mockImplementation(async (number: number) => {
     const issue = issues[number];
     if (!issue) throw new Error(`Not Found: #${number}`);
     return issue;
@@ -179,45 +179,53 @@ describe('buildReleaseContext', () => {
   it('resolves a commit URL in a message into a linked commit item', async () => {
     const linkedSha = 'abcdef1234567890abcdef1234567890abcdef12';
     const getCommit = vi.fn().mockResolvedValue(
-      makeCommit({ sha: linkedSha, message: 'Upstream fix', url: `https://github.com/other/repo/commit/${linkedSha}` })
+      makeCommit({ sha: linkedSha, message: 'Upstream fix', url: `https://github.com/acme/widgets/commit/${linkedSha}` })
     );
 
     const context = await build(
-      makeClient({ commits: [makeCommit({ message: `Ports https://github.com/other/repo/commit/${linkedSha}` })], commit: getCommit })
+      makeClient({ commits: [makeCommit({ message: `Ports https://github.com/acme/widgets/commit/${linkedSha}` })], commit: getCommit })
     );
 
     expect(getCommit).toHaveBeenCalledTimes(1);
-    expect(getCommit).toHaveBeenCalledWith('other', 'repo', linkedSha);
+    expect(getCommit).toHaveBeenCalledWith(linkedSha);
     expect(context.linkedItems).toHaveLength(1);
     expect(context.linkedItems[0]).toMatchObject({
       type: 'commit',
-      owner: 'other',
-      repo: 'repo',
+      owner: 'acme',
+      repo: 'widgets',
       id: linkedSha,
       message: 'Upstream fix',
       referencedBy: ['commit:a1b2c3d'],
     });
   });
 
-  it('qualifies references made inside a linked item from another repository', async () => {
+  it('keeps references to other repositories in the summary without looking them up', async () => {
     const linkedSha = 'abcdef1234567890abcdef1234567890abcdef12';
-    const getIssueOrPullRequest = vi.fn(async (owner: string, repo: string, number: number) => makeIssue({ owner, repo, number }));
+    const message = `See other/widgets#5, https://github.com/acme/lib/pull/6 and https://github.com/other/repo/commit/${linkedSha}`;
+    const gh = makeClient({ commits: [makeCommit({ message })] });
+
+    const context = await build(gh);
+
+    expect(gh.getIssueOrPullRequest).not.toHaveBeenCalled();
+    expect(gh.getCommit).not.toHaveBeenCalled();
+    expect(context.linkedItems).toEqual([]);
+    expect(context.commits[0]?.references).toEqual({ issues: ['other/widgets#5'], pulls: ['acme/lib#6'], commits: [`other/repo@${linkedSha}`] });
+  });
+
+  it('follows only local references in linked text, even when a foreign issue has the same number', async () => {
     const gh = makeClient({
-      commits: [makeCommit({ message: `Fixes #42, ports https://github.com/other/repo/commit/${linkedSha}` })],
-      commit: vi.fn().mockResolvedValue(makeCommit({ sha: linkedSha, message: 'Upstream fix for #3' })),
-      issue: getIssueOrPullRequest,
+      issue: issuesByNumber({
+        42: makeIssue({ title: 'See https://github.com/acme/lib/issues/7', body: 'Ports https://github.com/other/widgets/commit/abcdef1 for #7' }),
+        7: makeIssue({ number: 7 }),
+      }),
     });
 
     const context = await build(gh);
 
-    expect(context.commits[0]?.references).toEqual({ issues: [42], pulls: [], commits: [`other/repo@${linkedSha}`] });
-    // "#3" in other/repo's commit means other/repo#3, not issue 3 of the release repository.
-    expect(context.linkedItems.find(item => item.type === 'commit')?.references).toEqual({
-      issues: ['other/repo#3'],
-      pulls: [],
-      commits: [],
-    });
-    expect(getIssueOrPullRequest).toHaveBeenCalledWith('other', 'repo', 3);
+    expect(gh.getIssueOrPullRequest).toHaveBeenCalledTimes(2);
+    expect(gh.getCommit).not.toHaveBeenCalled();
+    expect(context.linkedItems.map(item => item.id)).toEqual(['42', '7']);
+    expect(context.linkedItems[0]?.references).toEqual({ issues: ['acme/lib#7', 7], pulls: [], commits: ['other/widgets@abcdef1'] });
   });
 
   it('cuts commit messages and linked item fields at 5,000 characters with an ellipsis', async () => {
@@ -236,7 +244,7 @@ describe('buildReleaseContext', () => {
   });
 
   it('links at most 5 items for each commit, not for the release as a whole', async () => {
-    const getIssueOrPullRequest = vi.fn(async (_owner: string, _repo: string, number: number) => makeIssue({ number }));
+    const getIssueOrPullRequest = vi.fn(async (number: number) => makeIssue({ number }));
     const gh = makeClient({
       commits: [
         makeCommit({ sha: 'a1b2c3d4e5f6', message: 'Fixes #1, #2, #3, #4, #5 and #6' }),
@@ -248,7 +256,7 @@ describe('buildReleaseContext', () => {
     const context = await build(gh);
 
     expect(context.linkedItems.map(item => item.id)).toEqual(['1', '2', '3', '4', '5', '7']);
-    expect(getIssueOrPullRequest).not.toHaveBeenCalledWith('acme', 'widgets', 6);
+    expect(getIssueOrPullRequest).not.toHaveBeenCalledWith(6);
   });
 
   it('follows references inside linked items 2 levels deep', async () => {
@@ -263,7 +271,7 @@ describe('buildReleaseContext', () => {
 
     expect(context.linkedItems.map(item => item.id)).toEqual(['42', '43']);
     expect(context.linkedItems[1]).toMatchObject({ referencedBy: ['issue:#42'], references: { issues: [44] } });
-    expect(getIssueOrPullRequest).not.toHaveBeenCalledWith('acme', 'widgets', 44);
+    expect(getIssueOrPullRequest).not.toHaveBeenCalledWith(44);
   });
 
   it('fetches an item referenced by several commits once and records every referrer', async () => {
@@ -299,16 +307,16 @@ describe('buildReleaseContext', () => {
   });
 
   it('looks up an item once whatever the case of its owner and repository', async () => {
-    const getIssueOrPullRequest = vi.fn(async (owner: string, repo: string, number: number) => makeIssue({ owner, repo, number }));
+    const getIssueOrPullRequest = issuesByNumber({ 5: makeIssue({ number: 5 }) });
     const gh = makeClient({
-      commits: [makeCommit({ sha: 'a1b2c3d4e5f6', message: 'Ports other/lib#5' }), makeCommit({ sha: 'b2c3d4e5f6a7', message: 'Follow-up for Other/Lib#5' })],
+      commits: [makeCommit({ sha: 'a1b2c3d4e5f6', message: 'Fixes Acme/Widgets#5' }), makeCommit({ sha: 'b2c3d4e5f6a7', message: 'Follow-up for acme/widgets#5' })],
       issue: getIssueOrPullRequest,
     });
 
     const context = await build(gh);
 
     expect(getIssueOrPullRequest).toHaveBeenCalledTimes(1);
-    expect(context.linkedItems[0]).toMatchObject({ owner: 'other', repo: 'lib', id: '5', referencedBy: ['commit:a1b2c3d', 'commit:b2c3d4e'] });
+    expect(context.linkedItems[0]).toMatchObject({ owner: 'Acme', repo: 'Widgets', id: '5', referencedBy: ['commit:a1b2c3d', 'commit:b2c3d4e'] });
   });
 
   it('does not look up a reference again after it failed', async () => {
@@ -459,7 +467,7 @@ describe('buildReleaseContext limits', () => {
   }
 
   function issueLookup(issueFor: (number: number) => Partial<ReturnType<typeof makeIssue>>) {
-    return vi.fn(async (_owner: string, _repo: string, number: number) => makeIssue({ number, title: `Issue ${number}`, ...issueFor(number) }));
+    return vi.fn(async (number: number) => makeIssue({ number, title: `Issue ${number}`, ...issueFor(number) }));
   }
 
   function logLines() {

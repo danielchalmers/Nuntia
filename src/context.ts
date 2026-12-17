@@ -1,6 +1,6 @@
 import * as core from '@actions/core';
 import type { CommitInfo, Config, LinkedItem, Reference, ReferenceType, ReleaseContext, ReleaseRange } from './types';
-import { extractReferences, referenceKey, resolveKnownSha, summarizeReferences } from './references';
+import { extractReferences, isLocalReference, referenceKey, resolveKnownSha, summarizeReferences } from './references';
 import { GitHubClient, isRateLimited } from './github';
 import { errorMessage } from './llm/chat';
 
@@ -79,7 +79,7 @@ async function resolveCommitReference(
   source: string,
   knownCommits: Set<string>
 ): Promise<ResolvedReference> {
-  const details = await gh.getCommit(ref.owner, ref.repo, ref.id);
+  const details = await gh.getCommit(ref.id);
   // Registering the sha before references are extracted lets short SHAs in this commit's own message resolve against it.
   knownCommits.add(details.sha.toLowerCase());
   const message = stripMarkdownComments(details.message);
@@ -96,7 +96,7 @@ async function resolveIssueReference(
   ref: Reference,
   source: string
 ): Promise<ResolvedReference> {
-  const details = await gh.getIssueOrPullRequest(ref.owner, ref.repo, Number(ref.id));
+  const details = await gh.getIssueOrPullRequest(Number(ref.id));
   const title = stripMarkdownComments(details.title);
   const body = stripMarkdownComments(details.body);
   const id = String(details.number);
@@ -228,6 +228,8 @@ export async function buildReleaseContext(cfg: Config, releaseRange: ReleaseRang
   // The loop also visits the deeper references pushed onto the queue while it runs.
   for (const item of queue) {
     if (item.depth > MAX_REFERENCE_DEPTH) continue;
+    // Keep outside references in the summary, but never follow them with a token that may read other private repositories.
+    if (!isLocalReference(item.ref, cfg.owner, cfg.repo)) continue;
 
     const normalizedRef = normalizeCommitReference(item.ref, knownCommits);
     const key = itemKey(normalizedRef);

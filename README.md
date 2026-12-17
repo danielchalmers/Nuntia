@@ -62,7 +62,8 @@ To preview the next release's notes at any time, run the workflow from a branch 
 
 ## How it works
 
-- Nuntia follows up to 5 references from each commit, 2 levels deep, and reads everything through the GitHub API, so the job needs no checkout.
+- Nuntia follows up to 5 references from each commit, 2 levels deep, within the workflow repository. It keeps references to other repositories as text without fetching their issues, pull requests or commits.
+- Nuntia reads everything through the GitHub API, so the job needs no checkout.
 - A very large release gets less context: Nuntia stops following references after 300 GitHub API calls, and trims the linked issues and pull requests until the context fits in 360,000 characters. Commit messages are never cut, so a release whose commits alone are larger is sent anyway, with a warning.
 - A GitHub rate limit or outage doesn't fail a release's run. Nuntia writes notes from what it could read, or leaves a warning if it couldn't read the release at all.
 

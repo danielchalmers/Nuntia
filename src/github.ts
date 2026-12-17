@@ -186,12 +186,13 @@ export class GitHubClient {
     };
   }
 
-  async getCommit(owner: string, repo: string, ref: string): Promise<CommitDetails> {
+  async getCommit(ref: string): Promise<CommitDetails> {
     this.incrementApiCalls();
     const { data } = await this.octokit.rest.repos.getCommit({
-      owner,
-      repo,
+      owner: this.owner,
+      repo: this.repo,
       ref,
+      request: { redirect: 'error' },
     });
     return this.mapCommit(data);
   }
@@ -258,12 +259,14 @@ export class GitHubClient {
     return typeof data?.body === 'string' ? data.body : '';
   }
 
-  async getIssueOrPullRequest(owner: string, repo: string, issueNumber: number): Promise<IssueOrPullDetails> {
+  async getIssueOrPullRequest(issueNumber: number): Promise<IssueOrPullDetails> {
     this.incrementApiCalls();
     const { data } = await this.octokit.rest.issues.get({
-      owner,
-      repo,
+      owner: this.owner,
+      repo: this.repo,
       issue_number: issueNumber,
+      // A transferred issue can redirect the authenticated request to another repository.
+      request: { redirect: 'error' },
     });
 
     return {

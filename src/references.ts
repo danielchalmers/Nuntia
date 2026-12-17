@@ -128,6 +128,11 @@ export function extractReferences(
   return refs;
 }
 
+// GitHub owner and repository names are case-insensitive.
+export function isLocalReference(ref: Reference, owner: string, repo: string): boolean {
+  return ref.owner.toLowerCase() === owner.toLowerCase() && ref.repo.toLowerCase() === repo.toLowerCase();
+}
+
 /**
  * Group references by type for the release context.
  * References in the release repository stay bare (issue/pull numbers, commit SHAs); references to any other repository are qualified the way GitHub autolinks them (`owner/repo#123`, `owner/repo@sha`) so they can't be mistaken for local ones.
@@ -136,12 +141,10 @@ export function summarizeReferences(references: Reference[], owner: string, repo
   const issues = new Set<number | string>();
   const pulls = new Set<number | string>();
   const commits = new Set<string>();
-  // GitHub owner and repository names are case-insensitive.
-  const releaseRepo = `${owner}/${repo}`.toLowerCase();
 
   for (const ref of references) {
     const refRepo = `${ref.owner}/${ref.repo}`;
-    const isLocal = refRepo.toLowerCase() === releaseRepo;
+    const isLocal = isLocalReference(ref, owner, repo);
     if (ref.type === 'commit') {
       commits.add(isLocal ? ref.id : `${refRepo}@${ref.id}`);
     } else {
